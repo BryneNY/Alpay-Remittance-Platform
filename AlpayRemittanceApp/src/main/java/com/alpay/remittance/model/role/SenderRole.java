@@ -4,7 +4,7 @@ import com.alpay.remittance.model.ecosystem.EcoSystem;
 import com.alpay.remittance.model.enterprise.Enterprise;
 import com.alpay.remittance.model.organization.Organization;
 import com.alpay.remittance.model.user.UserAccount;
-import javax.swing.JLabel;
+import com.alpay.remittance.ui.SenderWorkAreaPanel;
 import javax.swing.JPanel;
 
 public class SenderRole extends Role {
@@ -12,9 +12,7 @@ public class SenderRole extends Role {
     @Override
     public JPanel createWorkArea(UserAccount account, Organization org,
                                  Enterprise enterprise, EcoSystem system) {
-        JPanel panel = new JPanel();
-        panel.add(new JLabel("Sender work area (coming soon)"));
-        return panel;
+        return new SenderWorkAreaPanel(account);
     }
 
     @Override

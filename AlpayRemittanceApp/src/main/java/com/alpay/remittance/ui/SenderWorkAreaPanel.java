@@ -1,11 +1,19 @@
 package com.alpay.remittance.ui;
 
 import com.alpay.remittance.dao.BeneficiaryDAO;
+import com.alpay.remittance.dao.OrganizationDAO;
+import com.alpay.remittance.dao.TransferDAO;
+import com.alpay.remittance.dao.WorkRequestDAO;
+import com.alpay.remittance.model.organization.CustomerOperationsOrganization;
+import com.alpay.remittance.model.organization.Organization;
 import com.alpay.remittance.model.transfer.Beneficiary;
 import com.alpay.remittance.model.transfer.PayoutMethod;
+import com.alpay.remittance.model.transfer.Transfer;
 import com.alpay.remittance.model.user.UserAccount;
+import com.alpay.remittance.model.workqueue.TransferRequest;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
@@ -25,6 +33,8 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 
 /**
@@ -32,18 +42,37 @@ import javax.swing.table.DefaultTableModel;
  */
 public class SenderWorkAreaPanel extends JPanel {
 
+    // Demo pricing. A real MTO would load the exchange rate from a live rate feed.
+    private static final double EXCHANGE_RATE = 8.75;     // GHS per 1 CAD
+    private static final double MIN_FEE = 2.99;           // CAD
+    private static final double FEE_PERCENT = 0.015;      // 1.5% of the amount
+    private static final double MIN_AMOUNT = 10.00;       // CAD
+    private static final double MAX_AMOUNT = 3000.00;     // CAD, a per-transfer limit for AML purposes
+
     private final UserAccount account;
     private final BeneficiaryDAO beneficiaryDAO;
+    private final TransferDAO transferDAO = new TransferDAO();
+    private final WorkRequestDAO workRequestDAO = new WorkRequestDAO();
 
+    // Beneficiaries tab
     private final DefaultTableModel beneficiaryModel = new DefaultTableModel(
             new String[] {"Name", "Phone", "Payout method", "Wallet / account number", "Bank"}, 0) {
         @Override
         public boolean isCellEditable(int row, int column) {
-            return false;   // edits go through the form, not the table
+            return false;
         }
     };
     private final JTable beneficiaryTable = new JTable(beneficiaryModel);
     private List<Beneficiary> beneficiaries = new ArrayList<>();
+
+    // Send Money tab
+    private final JComboBox<Beneficiary> beneficiaryBox = new JComboBox<>();
+    private final JTextField amountField = new JTextField(12);
+    private final JLabel payoutValue = new JLabel("-");
+    private final JLabel feeValue = new JLabel("-");
+    private final JLabel rateValue = new JLabel(String.format("1 CAD = %.2f GHS", EXCHANGE_RATE));
+    private final JLabel totalValue = new JLabel("-");
+    private final JLabel receiveValue = new JLabel("-");
 
     public SenderWorkAreaPanel(UserAccount account) {
         this.account = account;
@@ -54,27 +83,20 @@ public class SenderWorkAreaPanel extends JPanel {
 
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Beneficiaries", buildBeneficiariesTab());
-        tabs.addTab("Send Money", placeholder("Send Money (coming next)"));
+        tabs.addTab("Send Money", buildSendMoneyTab());
         tabs.addTab("My Transfers", placeholder("My Transfers (coming next)"));
         add(tabs, BorderLayout.CENTER);
 
         loadBeneficiaries();
     }
 
-    // ---------------------------------------------------------------- Beneficiaries tab
+    // ================================================================ Beneficiaries tab
 
     private JPanel buildBeneficiariesTab() {
         JPanel panel = new JPanel(new BorderLayout(0, 12));
         panel.setBorder(BorderFactory.createEmptyBorder(16, 8, 8, 8));
-
-        JPanel top = new JPanel(new BorderLayout());
-        JLabel heading = new JLabel("My beneficiaries");
-        heading.setFont(heading.getFont().deriveFont(Font.BOLD, 18f));
-        JLabel hint = new JLabel("People in Ghana you send money to, by MoMo wallet or bank account.");
-        hint.setForeground(Color.GRAY);
-        top.add(heading, BorderLayout.NORTH);
-        top.add(hint, BorderLayout.SOUTH);
-        panel.add(top, BorderLayout.NORTH);
+        panel.add(heading("My beneficiaries",
+                "People in Ghana you send money to, by MoMo wallet or bank account."), BorderLayout.NORTH);
 
         beneficiaryTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         beneficiaryTable.setRowHeight(28);
@@ -98,11 +120,12 @@ public class SenderWorkAreaPanel extends JPanel {
         return panel;
     }
 
-    /** READ: loads this sender's beneficiaries from MySQL into the table. */
+    /** READ: loads this sender's beneficiaries into the table and the Send Money dropdown. */
     private void loadBeneficiaries() {
         try {
             beneficiaries = beneficiaryDAO.readAll();
             beneficiaryModel.setRowCount(0);
+            beneficiaryBox.removeAllItems();
             for (Beneficiary b : beneficiaries) {
                 boolean momo = b.getPayoutMethod() == PayoutMethod.MOMO_WALLET;
                 beneficiaryModel.addRow(new Object[] {
@@ -112,7 +135,9 @@ public class SenderWorkAreaPanel extends JPanel {
                     momo ? b.getWalletNumber() : b.getAccountNumber(),
                     momo ? "" : b.getBankName()
                 });
+                beneficiaryBox.addItem(b);
             }
+            updateQuote();
         } catch (SQLException e) {
             showError("Could not load beneficiaries.\n" + e.getMessage());
         }
@@ -166,7 +191,6 @@ public class SenderWorkAreaPanel extends JPanel {
             beneficiaryDAO.delete(selected.getBeneficiaryId());
             loadBeneficiaries();
         } catch (SQLException e) {
-            // MySQL refuses to delete a beneficiary that already has transfers, to protect the records
             showError(selected.getFullName() + " can't be deleted because they already have transfers.\n"
                     + "Transfer records are kept for compliance and reconciliation.");
         }
@@ -182,10 +206,6 @@ public class SenderWorkAreaPanel extends JPanel {
         return beneficiaries.get(row);
     }
 
-    /**
-     * Shows the add/edit form. Returns the filled-in beneficiary, or null if cancelled.
-     * Keeps the form open until the details are valid.
-     */
     private Beneficiary showBeneficiaryForm(Beneficiary existing) {
         JTextField nameField = new JTextField(existing == null ? "" : existing.getFullName(), 22);
         JTextField phoneField = new JTextField(existing == null ? "" : existing.getPhone(), 22);
@@ -242,7 +262,7 @@ public class SenderWorkAreaPanel extends JPanel {
             }
             if (problem != null) {
                 showError(problem);
-                continue;   // reopen the form with what was typed
+                continue;
             }
 
             boolean momo = method == PayoutMethod.MOMO_WALLET;
@@ -252,9 +272,172 @@ public class SenderWorkAreaPanel extends JPanel {
         }
     }
 
-    // ---------------------------------------------------------------- helpers
+    // ================================================================ Send Money tab
 
-    private void addRow(JPanel form, GridBagConstraints c, int row, String label, java.awt.Component field) {
+    private JPanel buildSendMoneyTab() {
+        JPanel panel = new JPanel(new BorderLayout(0, 16));
+        panel.setBorder(BorderFactory.createEmptyBorder(16, 8, 8, 8));
+        panel.add(heading("Send money to Ghana",
+                String.format("Send between %.0f and %,.0f CAD per transfer. The quote updates as you type.",
+                        MIN_AMOUNT, MAX_AMOUNT)), BorderLayout.NORTH);
+
+        JPanel form = new JPanel(new GridBagLayout());
+        GridBagConstraints c = new GridBagConstraints();
+        c.insets = new Insets(6, 4, 6, 16);
+        c.anchor = GridBagConstraints.WEST;
+
+        addRow(form, c, 0, "Beneficiary", beneficiaryBox);
+        addRow(form, c, 1, "Amount to send (CAD)", amountField);
+        addRow(form, c, 2, "Payout method", payoutValue);
+        addRow(form, c, 3, "Transfer fee", feeValue);
+        addRow(form, c, 4, "Exchange rate", rateValue);
+        addRow(form, c, 5, "Total you pay", totalValue);
+        addRow(form, c, 6, "Beneficiary receives", receiveValue);
+        totalValue.setFont(totalValue.getFont().deriveFont(Font.BOLD));
+        receiveValue.setFont(receiveValue.getFont().deriveFont(Font.BOLD));
+
+        JButton sendButton = new JButton("Send money");
+        sendButton.addActionListener(e -> sendMoney());
+        c.gridx = 1;
+        c.gridy = 7;
+        c.insets = new Insets(16, 4, 6, 16);
+        form.add(sendButton, c);
+
+        JPanel holder = new JPanel(new BorderLayout());
+        holder.add(form, BorderLayout.NORTH);
+        panel.add(holder, BorderLayout.CENTER);
+
+        beneficiaryBox.addActionListener(e -> updateQuote());
+        amountField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { updateQuote(); }
+            @Override public void removeUpdate(DocumentEvent e) { updateQuote(); }
+            @Override public void changedUpdate(DocumentEvent e) { updateQuote(); }
+        });
+        return panel;
+    }
+
+    /** Recalculates the fee, total and cedi amount every time the amount or beneficiary changes. */
+    private void updateQuote() {
+        Beneficiary selected = (Beneficiary) beneficiaryBox.getSelectedItem();
+        payoutValue.setText(selected == null ? "-" : selected.getPayoutMethod().toString());
+
+        Double amount = parseAmount();
+        if (amount == null) {
+            feeValue.setText("-");
+            totalValue.setText("-");
+            receiveValue.setText("-");
+            return;
+        }
+        double fee = feeFor(amount);
+        feeValue.setText(String.format("%,.2f CAD", fee));
+        totalValue.setText(String.format("%,.2f CAD", amount + fee));
+        receiveValue.setText(String.format("%,.2f GHS", round2(amount * EXCHANGE_RATE)));
+    }
+
+    /**
+     * Creates the transfer and a Transfer Request in the MTO's work queue.
+     * This is the first step of the remittance flow.
+     */
+    private void sendMoney() {
+        Beneficiary beneficiary = (Beneficiary) beneficiaryBox.getSelectedItem();
+        if (beneficiary == null) {
+            showError("Add a beneficiary first, on the Beneficiaries tab.");
+            return;
+        }
+        Double amount = parseAmount();
+        if (amount == null) {
+            showError("Enter the amount to send, for example 150 or 150.50.");
+            return;
+        }
+        if (amount < MIN_AMOUNT || amount > MAX_AMOUNT) {
+            showError(String.format("The amount must be between %.2f and %,.2f CAD.", MIN_AMOUNT, MAX_AMOUNT));
+            return;
+        }
+
+        double fee = feeFor(amount);
+        String summary = String.format(
+                "Send %,.2f CAD to %s?%n%nFee: %,.2f CAD%nTotal you pay: %,.2f CAD%nThey receive: %,.2f GHS by %s",
+                amount, beneficiary.getFullName(), fee, amount + fee,
+                round2(amount * EXCHANGE_RATE), beneficiary.getPayoutMethod());
+        int answer = JOptionPane.showConfirmDialog(this, summary, "Confirm transfer",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (answer != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        Transfer transfer = new Transfer(account, beneficiary, amount, fee, EXCHANGE_RATE);
+        try {
+            transferDAO.create(transfer);
+            try {
+                TransferRequest request = new TransferRequest();
+                request.setTransfer(transfer);
+                request.setSender(account);
+                request.setOrganizationId(mtoCustomerOperationsId());
+                request.setMessage(String.format("Send %,.2f CAD to %s", amount, beneficiary.getFullName()));
+                workRequestDAO.create(request);
+            } catch (SQLException e) {
+                transferDAO.delete(transfer.getTransferId());   // don't leave a transfer without its request
+                throw e;
+            }
+            JOptionPane.showMessageDialog(this,
+                    "Transfer " + transfer.getReference() + " submitted.\n\n"
+                  + "Status: Submitted. The MTO will verify it next, and you can follow it on My Transfers.",
+                    "Transfer submitted", JOptionPane.INFORMATION_MESSAGE);
+            amountField.setText("");
+        } catch (SQLException e) {
+            showError("The transfer could not be submitted.\n" + e.getMessage());
+        }
+    }
+
+    /** Finds the MTO's Customer Operations organization, whose queue receives transfer requests. */
+    private int mtoCustomerOperationsId() throws SQLException {
+        Integer mtoId = account.getEnterpriseId();
+        if (mtoId == null) {
+            throw new SQLException("Your account is not linked to an MTO.");
+        }
+        for (Organization org : new OrganizationDAO(mtoId).readAll()) {
+            if (org instanceof CustomerOperationsOrganization) {
+                return org.getOrganizationId();
+            }
+        }
+        throw new SQLException("The MTO's Customer Operations organization was not found.");
+    }
+
+    private Double parseAmount() {
+        String text = amountField.getText().trim().replace(",", "");
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            double value = Double.parseDouble(text);
+            return value > 0 ? round2(value) : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private double feeFor(double amount) {
+        return round2(Math.max(MIN_FEE, amount * FEE_PERCENT));
+    }
+
+    private double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+
+    // ================================================================ helpers
+
+    private JPanel heading(String title, String hintText) {
+        JPanel top = new JPanel(new BorderLayout());
+        JLabel heading = new JLabel(title);
+        heading.setFont(heading.getFont().deriveFont(Font.BOLD, 18f));
+        JLabel hint = new JLabel(hintText);
+        hint.setForeground(Color.GRAY);
+        top.add(heading, BorderLayout.NORTH);
+        top.add(hint, BorderLayout.SOUTH);
+        return top;
+    }
+
+    private void addRow(JPanel form, GridBagConstraints c, int row, String label, Component field) {
         c.gridx = 0;
         c.gridy = row;
         form.add(new JLabel(label), c);

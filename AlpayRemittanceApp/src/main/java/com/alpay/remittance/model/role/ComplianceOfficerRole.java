@@ -4,7 +4,7 @@ import com.alpay.remittance.model.ecosystem.EcoSystem;
 import com.alpay.remittance.model.enterprise.Enterprise;
 import com.alpay.remittance.model.organization.Organization;
 import com.alpay.remittance.model.user.UserAccount;
-import javax.swing.JLabel;
+import com.alpay.remittance.ui.ComplianceOfficerWorkAreaPanel;
 import javax.swing.JPanel;
 
 public class ComplianceOfficerRole extends Role {
@@ -12,9 +12,7 @@ public class ComplianceOfficerRole extends Role {
     @Override
     public JPanel createWorkArea(UserAccount account, Organization org,
                                  Enterprise enterprise, EcoSystem system) {
-        JPanel panel = new JPanel();
-        panel.add(new JLabel("Compliance Officer work area (coming soon)"));
-        return panel;
+        return new ComplianceOfficerWorkAreaPanel(account);
     }
 
     @Override

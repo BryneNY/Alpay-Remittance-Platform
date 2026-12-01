@@ -1,16 +1,22 @@
 package com.alpay.remittance.ui;
 
 import com.alpay.remittance.dao.BeneficiaryDAO;
+import com.alpay.remittance.dao.EnterpriseDAO;
 import com.alpay.remittance.dao.OrganizationDAO;
 import com.alpay.remittance.dao.TransferDAO;
 import com.alpay.remittance.dao.WorkRequestDAO;
+import com.alpay.remittance.model.enterprise.AlpayEnterprise;
+import com.alpay.remittance.model.enterprise.Enterprise;
 import com.alpay.remittance.model.organization.CustomerOperationsOrganization;
+import com.alpay.remittance.model.organization.CustomerServiceOrganization;
 import com.alpay.remittance.model.organization.Organization;
 import com.alpay.remittance.model.transfer.Beneficiary;
 import com.alpay.remittance.model.transfer.PayoutMethod;
 import com.alpay.remittance.model.transfer.Transfer;
 import com.alpay.remittance.model.user.UserAccount;
+import com.alpay.remittance.model.workqueue.CustomerQuery;
 import com.alpay.remittance.model.workqueue.TransferRequest;
+import com.alpay.remittance.model.workqueue.WorkRequest;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -20,6 +26,7 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.sql.SQLException;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -29,8 +36,10 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.event.DocumentEvent;
@@ -48,6 +57,8 @@ public class SenderWorkAreaPanel extends JPanel {
     private static final double FEE_PERCENT = 0.015;      // 1.5% of the amount
     private static final double MIN_AMOUNT = 10.00;       // CAD
     private static final double MAX_AMOUNT = 3000.00;     // CAD, a per-transfer limit for AML purposes
+    private static final int GHANA_NETWORK_ID = 2;        // Alpay is in the Ghana network
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final UserAccount account;
     private final BeneficiaryDAO beneficiaryDAO;
@@ -55,13 +66,8 @@ public class SenderWorkAreaPanel extends JPanel {
     private final WorkRequestDAO workRequestDAO = new WorkRequestDAO();
 
     // Beneficiaries tab
-    private final DefaultTableModel beneficiaryModel = new DefaultTableModel(
-            new String[] {"Name", "Phone", "Payout method", "Wallet / account number", "Bank"}, 0) {
-        @Override
-        public boolean isCellEditable(int row, int column) {
-            return false;
-        }
-    };
+    private final DefaultTableModel beneficiaryModel = readOnlyModel(
+            "Name", "Phone", "Payout method", "Wallet / account number", "Bank");
     private final JTable beneficiaryTable = new JTable(beneficiaryModel);
     private List<Beneficiary> beneficiaries = new ArrayList<>();
 
@@ -74,6 +80,15 @@ public class SenderWorkAreaPanel extends JPanel {
     private final JLabel totalValue = new JLabel("-");
     private final JLabel receiveValue = new JLabel("-");
 
+    // My Transfers tab
+    private final DefaultTableModel transferModel = readOnlyModel(
+            "Reference", "Date", "Beneficiary", "Sent (CAD)", "Fee (CAD)", "Receives (GHS)", "Status");
+    private final JTable transferTable = new JTable(transferModel);
+    private List<Transfer> transfers = new ArrayList<>();
+    private final DefaultTableModel queryModel = readOnlyModel(
+            "Transfer", "Asked on", "Question", "Status", "Reply from Alpay");
+    private final JTable queryTable = new JTable(queryModel);
+
     public SenderWorkAreaPanel(UserAccount account) {
         this.account = account;
         this.beneficiaryDAO = new BeneficiaryDAO(account.getAccountId());
@@ -84,7 +99,12 @@ public class SenderWorkAreaPanel extends JPanel {
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Beneficiaries", buildBeneficiariesTab());
         tabs.addTab("Send Money", buildSendMoneyTab());
-        tabs.addTab("My Transfers", placeholder("My Transfers (coming next)"));
+        tabs.addTab("My Transfers", buildTransfersTab());
+        tabs.addChangeListener(e -> {
+            if (tabs.getSelectedIndex() == 2) {
+                loadTransfersAndQueries();   // always show the latest statuses
+            }
+        });
         add(tabs, BorderLayout.CENTER);
 
         loadBeneficiaries();
@@ -98,24 +118,14 @@ public class SenderWorkAreaPanel extends JPanel {
         panel.add(heading("My beneficiaries",
                 "People in Ghana you send money to, by MoMo wallet or bank account."), BorderLayout.NORTH);
 
-        beneficiaryTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        beneficiaryTable.setRowHeight(28);
-        beneficiaryTable.getTableHeader().setReorderingAllowed(false);
+        styleTable(beneficiaryTable);
         panel.add(new JScrollPane(beneficiaryTable), BorderLayout.CENTER);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        JButton addButton = new JButton("Add beneficiary");
-        JButton editButton = new JButton("Edit");
-        JButton deleteButton = new JButton("Delete");
-        JButton refreshButton = new JButton("Refresh");
-        addButton.addActionListener(e -> addBeneficiary());
-        editButton.addActionListener(e -> editBeneficiary());
-        deleteButton.addActionListener(e -> deleteBeneficiary());
-        refreshButton.addActionListener(e -> loadBeneficiaries());
-        buttons.add(addButton);
-        buttons.add(editButton);
-        buttons.add(deleteButton);
-        buttons.add(refreshButton);
+        buttons.add(button("Add beneficiary", this::addBeneficiary));
+        buttons.add(button("Edit", this::editBeneficiary));
+        buttons.add(button("Delete", this::deleteBeneficiary));
+        buttons.add(button("Refresh", this::loadBeneficiaries));
         panel.add(buttons, BorderLayout.SOUTH);
         return panel;
     }
@@ -199,8 +209,7 @@ public class SenderWorkAreaPanel extends JPanel {
     private Beneficiary selectedBeneficiary() {
         int row = beneficiaryTable.getSelectedRow();
         if (row < 0) {
-            JOptionPane.showMessageDialog(this, "Select a beneficiary in the table first.",
-                    "No beneficiary selected", JOptionPane.INFORMATION_MESSAGE);
+            showInfo("Select a beneficiary in the table first.");
             return null;
         }
         return beneficiaries.get(row);
@@ -296,12 +305,10 @@ public class SenderWorkAreaPanel extends JPanel {
         totalValue.setFont(totalValue.getFont().deriveFont(Font.BOLD));
         receiveValue.setFont(receiveValue.getFont().deriveFont(Font.BOLD));
 
-        JButton sendButton = new JButton("Send money");
-        sendButton.addActionListener(e -> sendMoney());
         c.gridx = 1;
         c.gridy = 7;
         c.insets = new Insets(16, 4, 6, 16);
-        form.add(sendButton, c);
+        form.add(button("Send money", this::sendMoney), c);
 
         JPanel holder = new JPanel(new BorderLayout());
         holder.add(form, BorderLayout.NORTH);
@@ -316,7 +323,6 @@ public class SenderWorkAreaPanel extends JPanel {
         return panel;
     }
 
-    /** Recalculates the fee, total and cedi amount every time the amount or beneficiary changes. */
     private void updateQuote() {
         Beneficiary selected = (Beneficiary) beneficiaryBox.getSelectedItem();
         payoutValue.setText(selected == null ? "-" : selected.getPayoutMethod().toString());
@@ -334,10 +340,7 @@ public class SenderWorkAreaPanel extends JPanel {
         receiveValue.setText(String.format("%,.2f GHS", round2(amount * EXCHANGE_RATE)));
     }
 
-    /**
-     * Creates the transfer and a Transfer Request in the MTO's work queue.
-     * This is the first step of the remittance flow.
-     */
+    /** Creates the transfer and a Transfer Request in the MTO's work queue. */
     private void sendMoney() {
         Beneficiary beneficiary = (Beneficiary) beneficiaryBox.getSelectedItem();
         if (beneficiary == null) {
@@ -376,7 +379,7 @@ public class SenderWorkAreaPanel extends JPanel {
                 request.setMessage(String.format("Send %,.2f CAD to %s", amount, beneficiary.getFullName()));
                 workRequestDAO.create(request);
             } catch (SQLException e) {
-                transferDAO.delete(transfer.getTransferId());   // don't leave a transfer without its request
+                transferDAO.delete(transfer.getTransferId());
                 throw e;
             }
             JOptionPane.showMessageDialog(this,
@@ -389,7 +392,6 @@ public class SenderWorkAreaPanel extends JPanel {
         }
     }
 
-    /** Finds the MTO's Customer Operations organization, whose queue receives transfer requests. */
     private int mtoCustomerOperationsId() throws SQLException {
         Integer mtoId = account.getEnterpriseId();
         if (mtoId == null) {
@@ -402,6 +404,138 @@ public class SenderWorkAreaPanel extends JPanel {
         }
         throw new SQLException("The MTO's Customer Operations organization was not found.");
     }
+
+    // ================================================================ My Transfers tab
+
+    private JPanel buildTransfersTab() {
+        JPanel panel = new JPanel(new BorderLayout(0, 12));
+        panel.setBorder(BorderFactory.createEmptyBorder(16, 8, 8, 8));
+        panel.add(heading("My transfers",
+                "Follow each transfer from Submitted to Paid. Select one to ask Alpay a question about it."),
+                BorderLayout.NORTH);
+
+        styleTable(transferTable);
+        styleTable(queryTable);
+
+        JPanel transfersPart = new JPanel(new BorderLayout(0, 8));
+        transfersPart.add(new JScrollPane(transferTable), BorderLayout.CENTER);
+        JPanel transferButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        transferButtons.add(button("Ask about this transfer", this::askAboutTransfer));
+        transferButtons.add(button("Refresh", this::loadTransfersAndQueries));
+        transfersPart.add(transferButtons, BorderLayout.SOUTH);
+
+        JPanel queriesPart = new JPanel(new BorderLayout(0, 8));
+        JLabel queriesHeading = new JLabel("My questions to Alpay");
+        queriesHeading.setFont(queriesHeading.getFont().deriveFont(Font.BOLD, 15f));
+        queriesPart.add(queriesHeading, BorderLayout.NORTH);
+        queriesPart.add(new JScrollPane(queryTable), BorderLayout.CENTER);
+
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, transfersPart, queriesPart);
+        split.setResizeWeight(0.6);
+        split.setBorder(null);
+        panel.add(split, BorderLayout.CENTER);
+        return panel;
+    }
+
+    /** READ: the sender's transfers with their current status, and their queries with any replies. */
+    private void loadTransfersAndQueries() {
+        try {
+            transfers = transferDAO.readBySender(account.getAccountId());
+            transferModel.setRowCount(0);
+            for (Transfer t : transfers) {
+                transferModel.addRow(new Object[] {
+                    t.getReference(),
+                    t.getCreatedAt().format(DATE_FORMAT),
+                    t.getBeneficiary().getFullName(),
+                    String.format("%,.2f", t.getAmountCad()),
+                    String.format("%,.2f", t.getFee()),
+                    String.format("%,.2f", t.getAmountGhs()),
+                    t.getStatus()
+                });
+            }
+
+            queryModel.setRowCount(0);
+            for (WorkRequest request : workRequestDAO.readBySender(account.getAccountId())) {
+                if (request instanceof CustomerQuery query) {
+                    boolean answered = "RESOLVED".equals(query.getStatus());
+                    queryModel.addRow(new Object[] {
+                        query.getTransfer().getReference(),
+                        query.getRequestDate().format(DATE_FORMAT),
+                        query.getQuestion(),
+                        answered ? "Answered" : "Waiting for reply",
+                        answered ? query.getResponse() : ""
+                    });
+                }
+            }
+        } catch (SQLException e) {
+            showError("Could not load your transfers.\n" + e.getMessage());
+        }
+    }
+
+    /** Sends a Customer Query work request to Alpay's Customer Service queue. */
+    private void askAboutTransfer() {
+        int row = transferTable.getSelectedRow();
+        if (row < 0) {
+            showInfo("Select a transfer in the table first.");
+            return;
+        }
+        Transfer transfer = transfers.get(row);
+
+        JTextArea questionArea = new JTextArea(5, 36);
+        questionArea.setLineWrap(true);
+        questionArea.setWrapStyleWord(true);
+        JPanel form = new JPanel(new BorderLayout(0, 8));
+        form.add(new JLabel("Your question about " + transfer.getReference() + ":"), BorderLayout.NORTH);
+        form.add(new JScrollPane(questionArea), BorderLayout.CENTER);
+
+        while (true) {
+            int result = JOptionPane.showConfirmDialog(this, form, "Ask Alpay about a transfer",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (result != JOptionPane.OK_OPTION) {
+                return;
+            }
+            String question = questionArea.getText().trim();
+            if (question.isEmpty()) {
+                showError("Type your question first.");
+                continue;
+            }
+            if (question.length() > 500) {
+                showError("Please keep your question under 500 characters.");
+                continue;
+            }
+
+            try {
+                CustomerQuery query = new CustomerQuery();
+                query.setTransfer(transfer);
+                query.setSender(account);
+                query.setOrganizationId(alpayCustomerServiceId());
+                query.setQuestion(question);
+                query.setMessage("Question about " + transfer.getReference());
+                workRequestDAO.create(query);
+                showInfo("Your question was sent to Alpay Customer Service.\nTheir reply will appear in the table below.");
+                loadTransfersAndQueries();
+            } catch (SQLException e) {
+                showError("Your question could not be sent.\n" + e.getMessage());
+            }
+            return;
+        }
+    }
+
+    /** Finds Alpay's Customer Service organization, whose queue receives customer queries. */
+    private int alpayCustomerServiceId() throws SQLException {
+        for (Enterprise enterprise : new EnterpriseDAO(GHANA_NETWORK_ID).readAll()) {
+            if (enterprise instanceof AlpayEnterprise) {
+                for (Organization org : new OrganizationDAO(enterprise.getEnterpriseId()).readAll()) {
+                    if (org instanceof CustomerServiceOrganization) {
+                        return org.getOrganizationId();
+                    }
+                }
+            }
+        }
+        throw new SQLException("Alpay's Customer Service organization was not found.");
+    }
+
+    // ================================================================ helpers
 
     private Double parseAmount() {
         String text = amountField.getText().trim().replace(",", "");
@@ -424,7 +558,26 @@ public class SenderWorkAreaPanel extends JPanel {
         return Math.round(value * 100.0) / 100.0;
     }
 
-    // ================================================================ helpers
+    private static DefaultTableModel readOnlyModel(String... columns) {
+        return new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+    }
+
+    private void styleTable(JTable table) {
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setRowHeight(28);
+        table.getTableHeader().setReorderingAllowed(false);
+    }
+
+    private JButton button(String text, Runnable action) {
+        JButton button = new JButton(text);
+        button.addActionListener(e -> action.run());
+        return button;
+    }
 
     private JPanel heading(String title, String hintText) {
         JPanel top = new JPanel(new BorderLayout());
@@ -445,14 +598,12 @@ public class SenderWorkAreaPanel extends JPanel {
         form.add(field, c);
     }
 
-    private JPanel placeholder(String text) {
-        JPanel panel = new JPanel();
-        panel.add(new JLabel(text));
-        return panel;
-    }
-
     private String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private void showInfo(String message) {
+        JOptionPane.showMessageDialog(this, message, "Alpay Remittance Platform", JOptionPane.INFORMATION_MESSAGE);
     }
 
     private void showError(String message) {

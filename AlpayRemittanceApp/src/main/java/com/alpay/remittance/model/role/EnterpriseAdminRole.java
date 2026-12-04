@@ -4,7 +4,7 @@ import com.alpay.remittance.model.ecosystem.EcoSystem;
 import com.alpay.remittance.model.enterprise.Enterprise;
 import com.alpay.remittance.model.organization.Organization;
 import com.alpay.remittance.model.user.UserAccount;
-import javax.swing.JLabel;
+import com.alpay.remittance.ui.EnterpriseAdminWorkAreaPanel;
 import javax.swing.JPanel;
 
 public class EnterpriseAdminRole extends Role {
@@ -12,9 +12,7 @@ public class EnterpriseAdminRole extends Role {
     @Override
     public JPanel createWorkArea(UserAccount account, Organization org,
                                  Enterprise enterprise, EcoSystem system) {
-        JPanel panel = new JPanel();
-        panel.add(new JLabel("Enterprise Admin work area (coming soon)"));
-        return panel;
+        return new EnterpriseAdminWorkAreaPanel(account);
     }
 
     @Override

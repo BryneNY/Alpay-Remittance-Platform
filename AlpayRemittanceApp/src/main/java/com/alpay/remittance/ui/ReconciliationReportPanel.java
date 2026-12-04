@@ -187,6 +187,7 @@ public class ReconciliationReportPanel extends JPanel {
             readyValue.setText(String.valueOf(ready));
             mismatchValue.setForeground(mismatches.isEmpty() ? Color.DARK_GRAY : RED);
             stuckValue.setForeground(stuck.isEmpty() ? Color.DARK_GRAY : AMBER);
+            TableStyler.fitColumns(table);
         } catch (SQLException e) {
             showError("Could not generate the report.\n" + e.getMessage());
         }

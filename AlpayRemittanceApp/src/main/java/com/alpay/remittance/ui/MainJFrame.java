@@ -53,6 +53,7 @@ public class MainJFrame extends JFrame {
         setSize(1100, 720);
         setMinimumSize(new Dimension(900, 600));
         setLocationRelativeTo(null);
+                setExtendedState(JFrame.MAXIMIZED_BOTH);   // open maximized so the tables have room
         setLayout(new BorderLayout());
 
         add(buildHeader(), BorderLayout.NORTH);

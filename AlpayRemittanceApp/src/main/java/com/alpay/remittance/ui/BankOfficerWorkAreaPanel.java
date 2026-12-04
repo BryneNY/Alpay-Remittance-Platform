@@ -124,6 +124,7 @@ public class BankOfficerWorkAreaPanel extends JPanel {
                     });
                 }
             }
+            TableStyler.fitColumns(settlementTable);
         } catch (SQLException e) {
             showError("Could not load the settlement requests.\n" + e.getMessage());
         }
@@ -281,6 +282,7 @@ public class BankOfficerWorkAreaPanel extends JPanel {
                     });
                 }
             }
+            TableStyler.fitColumns(settlementTable);
         } catch (SQLException e) {
             showError("Could not load bank payouts.\n" + e.getMessage());
         }

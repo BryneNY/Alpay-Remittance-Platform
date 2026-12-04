@@ -130,6 +130,7 @@ public class MTOOfficerWorkAreaPanel extends JPanel {
                     });
                 }
             }
+            TableStyler.fitColumns(queueTable);
         } catch (SQLException e) {
             showError("Could not load the queue.\n" + e.getMessage());
         }
@@ -162,7 +163,8 @@ public class MTOOfficerWorkAreaPanel extends JPanel {
         notesArea.setLineWrap(true);
         notesArea.setWrapStyleWord(true);
 
-        JPanel checks = new JPanel(new GridLayout(0, 1, 0, 4));
+                JPanel checks = new JPanel();
+        checks.setLayout(new javax.swing.BoxLayout(checks, javax.swing.BoxLayout.Y_AXIS));
         checks.add(new JLabel(String.format("<html><b>%s</b><br>Sender: %s (%s, %s)<br>Beneficiary: %s, %s<br>"
                 + "Amount: %,.2f CAD → %,.2f GHS</html>",
                 transfer.getReference(), sender.getPerson().getFullName(), sender.getPerson().getEmail(),

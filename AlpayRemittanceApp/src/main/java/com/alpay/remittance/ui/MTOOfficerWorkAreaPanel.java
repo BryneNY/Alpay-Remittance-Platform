@@ -70,7 +70,7 @@ public class MTOOfficerWorkAreaPanel extends JPanel {
 
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Transfer requests", buildQueueTab());
-        tabs.addTab("Reconciliation", placeholder("Reconciliation report (coming in a later feature)"));
+                tabs.addTab("Reconciliation", new ReconciliationReportPanel(account));
         add(tabs, BorderLayout.CENTER);
 
         loadQueue();

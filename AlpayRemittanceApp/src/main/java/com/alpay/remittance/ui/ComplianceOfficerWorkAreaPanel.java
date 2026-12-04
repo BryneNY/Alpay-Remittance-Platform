@@ -73,7 +73,7 @@ public class ComplianceOfficerWorkAreaPanel extends JPanel {
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Payment instructions", buildInstructionsTab());
         tabs.addTab("MoMo payouts", buildMomoTab());
-        tabs.addTab("Reconciliation", placeholder("Reconciliation report (coming in a later feature)"));
+                tabs.addTab("Reconciliation", new ReconciliationReportPanel(account));
         tabs.addChangeListener(e -> {
             if (tabs.getSelectedIndex() == 1) {
                 loadMomoPayouts();

@@ -20,6 +20,7 @@ Complete list of classes, attributes, methods and relationships in the class dia
 - `+ createNetwork(name : String) : Network`
 - `+ findNetwork(name : String) : Network`
 - `+ authenticateUser(username : String, password : String) : UserAccount`
+- `+ hashPassword(password : String) : String` *(static)*
 
 ### Network
 
@@ -137,6 +138,8 @@ Complete list of classes, attributes, methods and relationships in the class dia
 - `- role : Role`
 - `- person : Person`
 - `- beneficiaries : List<Beneficiary>`
+- `- organizationId : Integer`
+- `- enterpriseId : Integer`
 
 **Methods**
 
@@ -294,6 +297,7 @@ Complete list of classes, attributes, methods and relationships in the class dia
 **Attributes**
 
 - `- requestId : int`
+- `- organizationId : int`
 - `- sender : UserAccount`
 - `- receiver : UserAccount`
 - `- transfer : Transfer`
@@ -392,8 +396,13 @@ Complete list of classes, attributes, methods and relationships in the class dia
 - `+ readAll() : List<UserAccount>`
 - `+ update(item : UserAccount) : void`
 - `+ delete(id : int) : void`
+- `+ authenticate(username : String, plainPassword : String) : UserAccount`
 
 ### BeneficiaryDAO (implements CrudDAO<T>)
+
+**Attributes**
+
+- `- senderAccountId : int`
 
 **Methods**
 
@@ -412,6 +421,9 @@ Complete list of classes, attributes, methods and relationships in the class dia
 - `+ readAll() : List<Transfer>`
 - `+ update(item : Transfer) : void`
 - `+ delete(id : int) : void`
+- `+ readBySender(senderAccountId : int) : List<Transfer>`
+- `+ updateStatus(transferId : int, status : TransferStatus) : void`
+- `+ markReconciled(transferId : int, reconciledByAccountId : int) : void`
 
 ### WorkRequestDAO (implements CrudDAO<T>)
 
@@ -422,8 +434,15 @@ Complete list of classes, attributes, methods and relationships in the class dia
 - `+ readAll() : List<WorkRequest>`
 - `+ update(item : WorkRequest) : void`
 - `+ delete(id : int) : void`
+- `+ readByOrganization(organizationId : int) : List<WorkRequest>`
+- `+ readBySender(senderAccountId : int) : List<WorkRequest>`
+- `+ readByTransfer(transferId : int) : List<WorkRequest>`
 
 ### EnterpriseDAO (implements CrudDAO<T>)
+
+**Attributes**
+
+- `- networkId : int`
 
 **Methods**
 
@@ -434,6 +453,10 @@ Complete list of classes, attributes, methods and relationships in the class dia
 - `+ delete(id : int) : void`
 
 ### OrganizationDAO (implements CrudDAO<T>)
+
+**Attributes**
+
+- `- enterpriseId : int`
 
 **Methods**
 
@@ -522,6 +545,12 @@ No attributes or methods beyond the Swing components it contains.
 
 No attributes or methods beyond the Swing components it contains.
 
+### TableStyler
+
+**Methods**
+
+- `+ fitColumns(table : JTable) : void` *(static)*
+
 ## Relationships
 
 | From | Relationship | To | Multiplicity | Label |
@@ -588,3 +617,4 @@ No attributes or methods beyond the Swing components it contains.
 | OrganizationDAO | dependency | DBConnection | — | uses |
 | MainJFrame | association | EcoSystem | 1 to 1 | uses |
 | MainJFrame | dependency | Role | — | opens work area |
+| ReconciliationReportPanel | dependency | TableStyler | — | uses |

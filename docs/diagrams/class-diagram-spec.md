@@ -551,6 +551,23 @@ No attributes or methods beyond the Swing components it contains.
 
 - `+ fitColumns(table : JTable) : void` *(static)*
 
+### InputValidator
+
+*Belongs to: used by every form*
+
+**Attributes**
+
+- `+ NAME_MAX : int` *(static)*
+- `+ EMAIL_MAX : int` *(static)*
+- `+ COUNTRY_MAX : int` *(static)*
+- `+ NOTE_MAX : int` *(static)*
+- `+ PHONE_HINT : String` *(static)*
+
+**Methods**
+
+- `+ isValidPhone(phone : String) : boolean` *(static)*
+- `+ tooLong(field : String, max : int) : String` *(static)*
+
 ## Relationships
 
 | From | Relationship | To | Multiplicity | Label |

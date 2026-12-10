@@ -549,6 +549,12 @@ public class SystemAdminWorkAreaPanel extends JPanel {
             String problem = null;
             if (name.isEmpty() || email.isEmpty() || username.isEmpty()) {
                 problem = "Full name, email and username are required.";
+            } else if (name.length() > InputValidator.NAME_MAX) {
+                problem = InputValidator.tooLong("Full name", InputValidator.NAME_MAX);
+            } else if (email.length() > InputValidator.EMAIL_MAX) {
+                problem = InputValidator.tooLong("Email", InputValidator.EMAIL_MAX);
+            } else if (!phone.isEmpty() && !InputValidator.isValidPhone(phone)) {
+                problem = InputValidator.PHONE_HINT;
             } else if (!email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
                 problem = "Enter a valid email address.";
             } else if (!username.matches("[a-z0-9_]{3,30}")) {

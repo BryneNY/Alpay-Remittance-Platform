@@ -179,10 +179,13 @@ public class ComplianceOfficerWorkAreaPanel extends JPanel {
             if (result != JOptionPane.OK_OPTION) {
                 return;
             }
-            if (beneficiaryCheck.isSelected() && amlCheck.isSelected() && eligibleCheck.isSelected()) {
+            if (!(beneficiaryCheck.isSelected() && amlCheck.isSelected() && eligibleCheck.isSelected())) {
+                showError("All three screening checks must be completed before approval.");
+            } else if (notesArea.getText().trim().length() > InputValidator.NOTE_MAX) {
+                showError(InputValidator.tooLong("Screening notes", InputValidator.NOTE_MAX));
+            } else {
                 break;
             }
-            showError("All three screening checks must be completed before approval.");
         }
 
         String notes = notesArea.getText().trim();

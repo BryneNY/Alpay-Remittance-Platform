@@ -210,10 +210,11 @@ public class BankOfficerWorkAreaPanel extends JPanel {
                 return;
             }
             reason = reasonArea.getText().trim();
-            if (!reason.isEmpty() && reason.length() <= 500) {
+            int maxReason = InputValidator.NOTE_MAX - (request.getMessage() + " | Rejected: ").length();
+            if (!reason.isEmpty() && reason.length() <= maxReason) {
                 break;
             }
-            showError("Enter a reason of up to 500 characters.");
+            showError("Enter a reason of up to " + maxReason + " characters.");
         }
 
         try {

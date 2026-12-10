@@ -185,10 +185,13 @@ public class MTOOfficerWorkAreaPanel extends JPanel {
             if (result != JOptionPane.OK_OPTION) {
                 return;
             }
-            if (kycCheck.isSelected() && sanctionsCheck.isSelected() && paymentCheck.isSelected()) {
+            if (!(kycCheck.isSelected() && sanctionsCheck.isSelected() && paymentCheck.isSelected())) {
+                showError("All three checks must be completed before the transfer can be approved.");
+            } else if (notesArea.getText().trim().length() > InputValidator.NOTE_MAX) {
+                showError(InputValidator.tooLong("Notes", InputValidator.NOTE_MAX));
+            } else {
                 break;
             }
-            showError("All three checks must be completed before the transfer can be approved.");
         }
 
         String notes = notesArea.getText().trim();

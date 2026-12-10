@@ -264,10 +264,16 @@ public class SenderWorkAreaPanel extends JPanel {
             String problem = null;
             if (name.isEmpty() || phone.isEmpty()) {
                 problem = "Full name and phone are required.";
+            } else if (name.length() > InputValidator.NAME_MAX) {
+                problem = InputValidator.tooLong("Full name", InputValidator.NAME_MAX);
+            } else if (!InputValidator.isValidPhone(phone)) {
+                problem = InputValidator.PHONE_HINT;
             } else if (method == PayoutMethod.MOMO_WALLET && !wallet.matches("\\d{10}")) {
                 problem = "A MoMo wallet number must be 10 digits, e.g. 0244000111.";
             } else if (method == PayoutMethod.BANK_ACCOUNT && (bank.isEmpty() || !accountNumber.matches("\\d{6,20}"))) {
                 problem = "A bank payout needs a bank name and an account number of 6 to 20 digits.";
+            } else if (method == PayoutMethod.BANK_ACCOUNT && bank.length() > InputValidator.NAME_MAX) {
+                problem = InputValidator.tooLong("Bank name", InputValidator.NAME_MAX);
             }
             if (problem != null) {
                 showError(problem);
